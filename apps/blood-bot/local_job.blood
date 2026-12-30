@@ -5,10 +5,10 @@ priv struct LocalJob {
 }
 
 priv fn local_launch(s:State,pending:u64,name:str,input:str)->Option<LocalJob> needs {std.sys.Fs,std.sys.Process} {
-    let bundle=app_bundle()
-    if bundle.is_empty() || input.len()>(if name=="routine-time" {4096u64} else if name=="peer" || name=="products" || name=="cart" {4194304u64} else {262144u64}) {return .None}
-    let node="$bundle/Contents/MacOS/rakazo-node"
-    let script="$bundle/Contents/Resources/$name.cjs"
+    let install=app_install()
+    if install.node.is_empty() || input.len()>(if name=="routine-time" {4096u64} else if name=="peer" || name=="products" || name=="cart" {4194304u64} else {262144u64}) {return .None}
+    let node=install.node
+    let script="${install.scripts}/$name.cjs"
     for path in [node.clone(),script.clone()] {
         let stat=std.sys.Fs.lstat(path) ?? {return .None}
         if !(stat.kind is .File) {return .None}

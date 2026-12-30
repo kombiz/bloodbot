@@ -1,8 +1,8 @@
 # BloodBot
 
-A native macOS AI assistant built in [Blood](https://blood-lang.org/). BloodBot uses Metal to draw the interface and connects to [Rakazo](https://github.com/elie222/rakazo), an open source, self-hosted [Grok Bot alternative](https://rakazo.com/grok-bot-alternative/).
+A native macOS and experimental Linux AI assistant built in [Blood](https://blood-lang.org/). BloodBot uses Metal on macOS and Vulkan on Linux and connects to [Rakazo](https://github.com/elie222/rakazo), an open source, self-hosted [Grok Bot alternative](https://rakazo.com/grok-bot-alternative/).
 
-[Explore BloodBot](https://rakazo.com/bloodbot?utm_source=github&utm_medium=referral&utm_campaign=bloodbot) · [Run on your Mac](#run-on-your-mac) · [Benchmarks](#benchmarks) · [Compare with ExactBot](https://github.com/rakazobot/exactbot) · [Source](apps/blood-bot/)
+[Explore BloodBot](https://rakazo.com/bloodbot?utm_source=github&utm_medium=referral&utm_campaign=bloodbot) · [Run on your Mac](#run-on-your-mac) · [Run on Linux](#run-on-linux) · [Benchmarks](#benchmarks) · [Compare with ExactBot](https://github.com/rakazobot/exactbot) · [Source](apps/blood-bot/)
 
 ![BloodBot on macOS showing a table of workshop signups, room assignments and remaining capacity in a chat](media/blood-table-light.png)
 
@@ -32,11 +32,48 @@ pnpm dev
 
 Choose **Sign in with demo account**. Quitting discards the demo session.
 
+## Run on Linux
+
+**Experimental core chat.** Use a disposable account. The local demo connects the native Blood UI to an isolated Rakazo server with scripted replies. No API key is required. Quit the app to discard the demo database.
+
+Start on x86-64 Linux (x86-64-v3 CPU) with a Vulkan driver and X11 or Wayland. Install [Blood 0.0.25](https://github.com/anomalyco/blood/releases/tag/v0.0.25), Node 24.24.0 or a later 24.x, pnpm 12.18.0 and PostgreSQL 18. Make sure `blood`, `node`, `pnpm`, `initdb` and `pg_ctl` are on PATH. The launcher also checks /usr/lib/postgresql/18/bin. Run as a regular user.
+
+On Debian 13 or Ubuntu 24.04, install the remaining build and verification dependencies. Mesa provides a software Vulkan driver for CI. Use your system's GPU driver for normal desktop use.
+
+```sh
+sudo apt-get install git curl unzip openssl build-essential clang-19 \
+  libwayland-dev libxcb1-dev libxcb-randr0-dev libxkbcommon-dev \
+  libfreetype-dev libharfbuzz-dev libfontconfig-dev libvulkan1 \
+  mesa-vulkan-drivers fonts-dejavu-core xvfb xauth x11-utils imagemagick
+```
+
+If you unpacked a source archive, run `git init` in its root first. The workspace overlay uses Git to enumerate files.
+
+From this checkout, install the checksum-pinned wgpu-native SDK in your user data directory, generate the pinned server workspace, and launch the app.
+
+```sh
+bash scripts/linux-wgpu.sh
+pnpm run setup
+pnpm dev
+```
+
+Choose **Sign in with demo account**, open **Scout**, and send a message. Use **Ctrl+K** to search. To exercise sign-in, Unicode drafts, chat switching during a streaming reply, saved history and sign-out on a virtual display, run:
+
+```sh
+xvfb-run -a -s '-screen 0 1440x960x24' pnpm run verify
+```
+
+The verification gallery is in the printed workspace under `test-report/blood-bot/<timestamp>/index.html`. The Linux suite captures its own X11 window. Use an isolated display for reliable screenshots. Verification needs the Vulkan loader even under Xvfb.
+
+`pnpm run build` creates `.rakazo/<commit>/apps/blood-bot/build/linux/`. Keep bin, share and libexec together and keep the SDK installed. Launch `bin/BloodBot` directly to choose an existing server. Remote accounts can change data and incur charges. For a custom renderer installation set BLOOD_CC to an absolute compiler wrapper path, with the wrapper in the SDK's bin directory and headers under its include directory.
+
+Linux does not yet provide native file dialogs, link opening, region capture, audio and calls, protected input, the native page viewer, menu chat or local hosting. Some actions are hidden. Others may still show an unavailable message. See the [port review and remaining milestones](docs/linux-port.md).
+
 ## Benchmarks
 
 We built two experimental native clients against the same [Rakazo](https://github.com/elie222/rakazo) server to compare against Electron:
 
-- **BloodBot** (this repo) — macOS-only, written in Blood with Metal UI.
+- **BloodBot** (this repo) — native Blood UI on macOS and Linux. The measurements below cover macOS.
 - **[ExactBot](https://github.com/rakazobot/exactbot)** — cross-platform (macOS, iOS and web), written in Expo Exact (Contract UI, TypeScript logic, Rust engine).
 
 In an [early comparison](https://github.com/elie222/rakazo/blob/25172c656447ef1caea8a082f23d6feafd0d88fe/apps/blood-bot/README.md#benchmarks):

@@ -2,6 +2,8 @@
 
 **Pre-alpha.** [Blood](https://blood-lang.org/) is itself in early pre-alpha. This experiment tests whether we can build a native Rakazo client in Blood. Use a disposable account.
 
+For Linux core chat, see the [Linux setup and verification guide](../../README.md#run-on-linux). The feature walkthrough below covers macOS.
+
 The macOS app uses Blood’s native UI and Metal. It talks to the same Rakazo API as the other clients. You can create bots, chat, connect apps and take control of a bot’s remote computer.
 
 Open a helper in chat to see its task, progress and report. **Stop helper** stops that background task while the chat keeps running.

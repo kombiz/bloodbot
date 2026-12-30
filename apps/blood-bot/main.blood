@@ -86,7 +86,7 @@ priv struct Msg { key: str, label: str = "", delta:f32=0.0 }
 
 priv fn click(key: str, label: str) -> Msg { Msg { key: key.clone(), label: label.clone() } }
 priv fn on(mut s: State, move m: Msg, move c: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
-    if ringing(s) is .Some(_) && m.key!="quit" {
+    if desktop_action_available("incoming-answer:") && ringing(s) is .Some(_) && m.key!="quit" {
         if m.key.starts_with("incoming-") {s.pending.push(Event {action:m.key.clone(),value:"",status:0})}
         return move c
     }
@@ -187,65 +187,68 @@ priv fn files(mut s: State, fixture: str) needs { std.sys.Fs, ui.desktop.Host } 
     }
 }
 
+priv fn startup_failure(code:u8,reason:str)->u8 needs {std.sys.Stdio} {
+    std.sys.Stdio.write_err_bytes("BloodBot: $reason\n") ?? {return code}
+    code
+}
+
+priv fn asset_json(path:str)->Option<std.json.Value> needs {std.sys.Fs} {
+    let bytes=std.sys.Fs.read(path) ?? {return .None}
+    let value=std.json.Value.parse(std.bytes.to_str(bytes.view_of()) ?? "") ?? {return .None}
+    .Some(value)
+}
+
 priv fn run() -> u8 needs { ui.WindowHost, ui.desktop.Host, std.sys.Net, std.sys.Process, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Stdio, std.sys.Fs } {
-    let bundle=app_bundle()
+    let install=app_install()
     let input_port=std.sys.Env.var("BLOOD_BOT_PORT") ?? ""
     let port = std.num.parse_u64(input_port) ?? 0
     let cloud = (std.sys.Env.var("BLOOD_BOT_CLOUD") ?? (if input_port.is_empty() {"1"} else {"0"})) == "1"
-    if cloud && port!=0 || !cloud && (port==0 || port>65535) {return 2}
+    if cloud && port!=0 || !cloud && (port==0 || port>65535) {return startup_failure(2,"Check BLOOD_BOT_CLOUD and BLOOD_BOT_PORT.")}
     let base = "http://127.0.0.1:$port"
     let sh = ui.Window.open(1120.0, 740.0, "Blood Bot", .Light, .Standard {})
-    if !sh.is_open() { return 3 }
+    if !sh.is_open() {
+        if std.os.linux() {return startup_failure(3,"Cannot open a window. Check the Wayland or X11 session, Vulkan driver and Blood UI build dependencies.")}
+        return startup_failure(3,"Cannot open a window.")
+    }
     defer sh.close()
     let _ = sh.set_min_size(760.0, 540.0)
     let cfg = http.ClientReactorConfig.default().with_allow_http(!cloud).with_allow_private_ips(!cloud)
     let s = State {cloud,origin:if cloud {""} else {base.clone()}}
-    if cloud {s.host.bundle=host_bundle(bundle)}
+    if cloud {s.host.bundle=host_bundle(install.bundle)}
     if !cloud {read_access(mut s)}
-    let resources = std.sys.Env.var("BLOOD_BOT_ASSETS") ?? "$bundle/Contents/Resources"
-    let labels=std.sys.Fs.read("$resources/helpers.json") ?? {return 5}
-    s.helper_labels=std.json.Value.parse(std.bytes.to_str(labels.view_of()) ?? "") ?? {return 5}
-    let schedules=std.sys.Fs.read("$resources/schedules.json") ?? {return 5}
-    s.schedules=std.json.Value.parse(std.bytes.to_str(schedules.view_of()) ?? "") ?? {return 5}
-    let reactions=std.sys.Fs.read("$resources/reactions.json") ?? {return 5}
-    s.reactions=std.json.Value.parse(std.bytes.to_str(reactions.view_of()) ?? "") ?? {return 5}
-    let apps=std.sys.Fs.read("$resources/workspace.json") ?? {return 5}
-    s.workspace_apps=std.json.Value.parse(std.bytes.to_str(apps.view_of()) ?? "") ?? {return 5}
-    let modes=std.sys.Fs.read("$resources/approvals.json") ?? {return 5}
-    s.approval_modes=std.json.Value.parse(std.bytes.to_str(modes.view_of()) ?? "") ?? {return 5}
-    let voice=std.sys.Fs.read("$resources/voice.json") ?? {return 5}
-    s.voice_policy=std.json.Value.parse(std.bytes.to_str(voice.view_of()) ?? "") ?? {return 5}
-    let events=std.sys.Fs.read("$resources/chat-events.json") ?? {return 5}
-    s.event_labels=std.json.Value.parse(std.bytes.to_str(events.view_of()) ?? "") ?? {return 5}
-    let meetings=std.sys.Fs.read("$resources/meetings.json") ?? {return 5}
-    s.meeting_labels=std.json.Value.parse(std.bytes.to_str(meetings.view_of()) ?? "") ?? {return 5}
-    let tools=std.sys.Fs.read("$resources/tools.json") ?? {return 5}
-    s.builtin_tools=std.json.Value.parse(std.bytes.to_str(tools.view_of()) ?? "") ?? {return 5}
-    let bytes=std.sys.Fs.read("$resources/palette.json") ?? {return 5}
-    s.palette=std.json.Value.parse(std.bytes.to_str(bytes.view_of()) ?? "") ?? {return 5}
+    let resources = std.sys.Env.var("BLOOD_BOT_ASSETS") ?? install.resources
+    if resources.is_empty() {return startup_failure(5,"Cannot locate the installed resources. Set BLOOD_BOT_ASSETS or install the full app.")}
+    s.helper_labels=asset_json("$resources/helpers.json") ?? {return startup_failure(5,"Missing or invalid asset: $resources/helpers.json")}
+    s.schedules=asset_json("$resources/schedules.json") ?? {return startup_failure(5,"Missing or invalid asset: $resources/schedules.json")}
+    s.reactions=asset_json("$resources/reactions.json") ?? {return startup_failure(5,"Missing or invalid asset: $resources/reactions.json")}
+    s.workspace_apps=asset_json("$resources/workspace.json") ?? {return startup_failure(5,"Missing or invalid asset: $resources/workspace.json")}
+    s.approval_modes=asset_json("$resources/approvals.json") ?? {return startup_failure(5,"Missing or invalid asset: $resources/approvals.json")}
+    s.voice_policy=asset_json("$resources/voice.json") ?? {return startup_failure(5,"Missing or invalid asset: $resources/voice.json")}
+    s.event_labels=asset_json("$resources/chat-events.json") ?? {return startup_failure(5,"Missing or invalid asset: $resources/chat-events.json")}
+    s.meeting_labels=asset_json("$resources/meetings.json") ?? {return startup_failure(5,"Missing or invalid asset: $resources/meetings.json")}
+    s.builtin_tools=asset_json("$resources/tools.json") ?? {return startup_failure(5,"Missing or invalid asset: $resources/tools.json")}
+    s.palette=asset_json("$resources/palette.json") ?? {return startup_failure(5,"Missing or invalid asset: $resources/palette.json")}
     for j in 0..s.palette.len()*18 {s.avatars.push(ui.ImageId.none())}
     load_face(mut s,mut sh,resources,1,0)
     load_face(mut s,mut sh,resources,1,1)
     for j in [1u64,3,4] {
         for i in [0u64,2,5,16,17] {load_face(mut s,mut sh,resources,j,i)}
     }
-    let raw=std.sys.Fs.read("$resources/symbols.json") ?? {return 5}
-    let names=std.json.Value.parse(std.bytes.to_str(raw.view_of()) ?? "") ?? {return 5}
+    let names=asset_json("$resources/symbols.json") ?? {return startup_failure(5,"Missing or invalid asset: $resources/symbols.json")}
     for j in 0..names.len() {
         let name=(names.at(j) ?? .Null).as_str() ?? ""
         for mode in ["light","dark"] {
-            let pixels=std.sys.Fs.read("$resources/$mode-$name.rgba") ?? {return 5}
+            let pixels=std.sys.Fs.read("$resources/$mode-$name.rgba") ?? {return startup_failure(5,"Cannot read asset: $resources/$mode-$name.rgba")}
             if pixels.len()==1024 {s.symbols.insert("$mode-$name",sh.upload_image(pixels.view_of(),16,16))}
         }
     }
-    let logos=std.sys.Fs.read("$resources/marks.json") ?? {return 5}
-    let marks=std.json.Value.parse(std.bytes.to_str(logos.view_of()) ?? "") ?? {return 5}
+    let marks=asset_json("$resources/marks.json") ?? {return startup_failure(5,"Missing or invalid asset: $resources/marks.json")}
     for j in 0..marks.len() {
         let name=(marks.at(j) ?? .Null).as_str() ?? ""
-        let pixels=std.sys.Fs.read("$resources/mark-$name.rgba") ?? {return 5}
+        let pixels=std.sys.Fs.read("$resources/mark-$name.rgba") ?? {return startup_failure(5,"Cannot read asset: $resources/mark-$name.rgba")}
         if pixels.len()==9216 {s.symbols.insert("mark-$name",sh.upload_image(pixels.view_of(),48,48))}
     }
-    let core = http.ClientReactorCore.open(cfg) ?? { return 4 }
+    let core = http.ClientReactorCore.open(cfg) ?? {return startup_failure(4,"Cannot initialize HTTP networking.")}
     let hosts=Vec.new_linear<std.sys.IoChild>()
     let charts=Vec.new_linear<PageWindow>()
     let windows=Vec.new_linear<PageWindow>()
@@ -301,6 +304,11 @@ priv fn run() -> u8 needs { ui.WindowHost, ui.desktop.Host, std.sys.Net, std.sys
         let picking_before=s.creating
         let old_color=s.creation.color
         for event in events {
+            if event.status==0 && !desktop_action_available(event.action) {
+                s.error="This action is unavailable on this device."
+                changed=true
+                continue
+            }
             if event.action=="region-pick" {
                 let id=std.Uuid.v4() ?? {s.error="Couldn’t select the screen.";changed=true;continue}
                 if region_begin(mut s,id.text()) {changed=true}

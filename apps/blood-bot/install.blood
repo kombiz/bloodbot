@@ -1,0 +1,39 @@
+namespace bloodbot
+
+// Resolve executable code relative to the installed binary. BLOOD_BOT_ASSETS
+// can override data, never a helper path. Only a macOS app has a bundle.
+priv struct Install {
+    resources:str="", node:str="", scripts:str="", bundle:str=""
+}
+
+priv fn install_paths(exe:str,linux:bool)->Install {
+    if !exe.starts_with("/") {return Install {}}
+    if linux {
+        let prefix=std.text.strip_suffix(exe,"/bin/BloodBot") ?? {return Install {}}
+        let jobs="$prefix/libexec/bloodbot"
+        return Install {resources:"$prefix/share/bloodbot",node:"$jobs/rakazo-node",scripts:jobs}
+    }
+    let bundle=std.text.strip_suffix(exe,"/Contents/MacOS/BloodBot") ?? {return Install {}}
+    if !bundle.ends_with(".app") {return Install {}}
+    let resources="$bundle/Contents/Resources"
+    Install {resources:resources.clone(),node:"$bundle/Contents/MacOS/rakazo-node",scripts:resources,bundle}
+}
+
+priv fn app_install()->Install needs {std.sys.Process} {
+    install_paths(std.sys.Process.self_path() ?? "",std.os.linux())
+}
+
+priv fn app_bundle()->str needs {std.sys.Process} {
+    app_install().bundle
+}
+
+// Keep unsupported actions out of the UI and reject stale input before it
+// starts an upload, opens a helper or requests a call from the server.
+priv fn desktop_action_available(key:str)->bool {
+    if !std.os.linux() {return true}
+    match key {
+        "attach" | "inspect-export" | "region-pick" | "dictate" | "read-aloud" |
+        "allow-reading" | "call-start" | "menu-chat" | "menu-previews" => false
+        _ => !key.starts_with("incoming-") && !key.starts_with("file:") && !key.starts_with("protected:")
+    }
+}

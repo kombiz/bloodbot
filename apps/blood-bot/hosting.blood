@@ -5,13 +5,6 @@ priv struct Hosting {
     registration:bool=false, notice:str="", stopped:bool=false
 }
 
-priv fn app_bundle()->str needs {std.sys.Process} {
-    let exe=std.sys.Process.self_path() ?? {return ""}
-    let bundle=std.text.strip_suffix(exe,"/Contents/MacOS/BloodBot") ?? {return ""}
-    if !bundle.starts_with("/") || !bundle.ends_with(".app") {return ""}
-    bundle
-}
-
 priv fn host_bundle(bundle:str)->str needs {std.sys.Fs,std.sys.Process} {
     if bundle.is_empty() {return ""}
     let root="$bundle/Contents/Resources/native-host"

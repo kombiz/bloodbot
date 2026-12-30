@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
 import { readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
+import { promisify } from "node:util";
 import { PNG } from "pngjs";
 
 export interface Frame {
@@ -41,6 +43,27 @@ export async function saveFrame(dir: string, name: string, dimensions: number[])
   const image = new PNG({ width, height });
   image.data = bytes;
   await writeFile(resolve(dir, `${name}.png`), PNG.sync.write(image));
+  checkFrame(name, image);
+}
+
+// Capture only this verifier's window, even with another BloodBot instance open.
+export async function captureX11(dir: string, name: string, pid: number, env: NodeJS.ProcessEnv) {
+  const run = promisify(execFile);
+  const options = { env, timeout: 5000 };
+  const { stdout } = await run("xwininfo", ["-root", "-tree"], options);
+  for (const match of stdout.matchAll(/^\s*(0x[\da-f]+) "Blood Bot":/gim)) {
+    const id = match[1]!;
+    const prop = await run("xprop", ["-id", id, "_NET_WM_PID"], options);
+    if (prop.stdout.trim() !== `_NET_WM_PID(CARDINAL) = ${pid}`) continue;
+    const path = resolve(dir, `${name}.png`);
+    await run("import", ["-silent", "-window", id, `PNG32:${path}`], options);
+    checkFrame(name, PNG.sync.read(await readFile(path)));
+    return;
+  }
+  throw Error(`No Blood Bot X11 window for process ${pid}`);
+}
+
+function checkFrame(name: string, image: Pick<PNG, "width" | "height" | "data">) {
   assert(image.width >= 820 && image.height >= 540);
   assert(new Set(image.data).size > 32);
   assert.equal(image.data[(image.width * 5 + image.width - 4) * 4 + 3], 255);

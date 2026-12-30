@@ -328,6 +328,17 @@ const glyphs = {
   "chevron.down": "ChevronDown",
   "chevron.right": "ChevronRight",
   "arrow.up": "ArrowUp",
+  ...(process.platform === "linux" && {
+    "arrow.left": "ArrowLeft",
+    "arrowshape.turn.up.left": "Reply",
+    "bubble.left.and.bubble.right": "MessagesSquare",
+    "doc.on.doc": "Copy",
+    "doc.badge.plus": "FilePlus",
+    "face.smiling": "Smile",
+    pin: "Pin",
+    "pin.slash": "PinOff",
+    at: "AtSign",
+  }),
 };
 for (const [key, name] of Object.entries(glyphs)) {
   for (const theme of ["dark", "light"]) {

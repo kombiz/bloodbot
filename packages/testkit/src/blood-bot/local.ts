@@ -14,6 +14,7 @@ import { seedBenchmarkThread } from "../performance/web-chat-fixture.js";
 import { ensureUser, rpc } from "../screenshots/ios-screenshot-seed.js";
 import { asSystem } from "../system-db.js";
 import { demoSteps, requests } from "./demo.js";
+import { clientLaunch } from "./launch.js";
 import { inbox } from "./solo.js";
 import { verify } from "./verify.js";
 
@@ -327,12 +328,9 @@ try {
         console.log("Open Launch team. Choose @Writer before each message.", requests);
       }
       console.log("READY", apiUrl);
-      const client = spawn("apps/blood-bot/build/Blood Bot.app/Contents/MacOS/BloodBot", [], {
-        env: {
-          PATH: process.env.PATH,
-          BLOOD_BOT_ASSETS: "apps/blood-bot/build/Blood Bot.app/Contents/Resources",
-          BLOOD_BOT_PORT: String(address.port),
-        },
+      const { executable, env } = clientLaunch(false);
+      const client = spawn(executable, [], {
+        env: { ...env, BLOOD_BOT_PORT: String(address.port) },
         stdio: "inherit",
       });
       try {

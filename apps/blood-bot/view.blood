@@ -21,6 +21,18 @@ priv fn avatar(mut v: ui.View<Msg>, s: State, i: u64, size: f32) {
 }
 
 priv fn icon(mut v: ui.View<Msg>, t: Theme, key: str, label: str, symbol: str, solid: bool) {
+    icon_button(mut v,t,key,label,symbol,solid,.None)
+}
+
+// The Linux host substitutes geometric shapes for some Apple symbol names.
+// Use the same rasterized artwork as the sidebar for these chat controls.
+priv fn chat_icon(mut v:ui.View<Msg>,s:State,t:Theme,key:str,label:str,symbol:str) {
+    let mode=if s.dark {"dark"} else {"light"}
+    let image:Option<ui.ImageId>=if std.os.linux() {s.symbols.lookup("$mode-$symbol")} else {.None}
+    icon_button(mut v,t,key,label,symbol,false,image)
+}
+
+priv fn icon_button(mut v:ui.View<Msg>,t:Theme,key:str,label:str,symbol:str,solid:bool,image:Option<ui.ImageId>) {
     // Let the button expose its label to VoiceOver and paint the symbol above it.
     v.stack(key, ui.Box { w: .Fixed(32.0), h: .Fixed(32.0) }) { mut v =>
         let style = v.style(ui.Style {
@@ -32,7 +44,8 @@ priv fn icon(mut v: ui.View<Msg>, t: Theme, key: str, label: str, symbol: str, s
         v.button_box("action", label, .Fill, .Fill, style, click(key, label))
         v.col("overlay", ui.Box { h: .Fill, pad: ui.Insets.all(7.0) }) { mut v =>
             v.decorative()
-            v.system_symbol("glyph", symbol, 18.0, 15.0, 1, ui.IconTint.Color { color: if solid { t.bg } else { t.muted } })
+            if image is .Some(id) {v.image("glyph",ui.Size {w:18.0,h:18.0},id)}
+            else {v.system_symbol("glyph", symbol, 18.0, 15.0, 1, ui.IconTint.Color { color: if solid { t.bg } else { t.muted } })}
         }
     }
 }
@@ -316,7 +329,7 @@ priv fn draw(s: State, mut v: ui.View<Msg>) {
     if s.creating {create_dialog(mut v,s,t)}
     if !s.settings.section.is_empty() {settings_view(mut v,s,t)}
     if s.call.session!=0 {call_view(mut v,s,t)}
-    else if ringing(s) is .Some(caller) {incoming_view(mut v,s,t,caller)}
+    else if desktop_action_available("incoming-answer:") && ringing(s) is .Some(caller) {incoming_view(mut v,s,t,caller)}
     v.end(move window)
 }
 
@@ -404,7 +417,7 @@ priv fn update_dates(mut s: State) needs { std.sys.Clock } {
         s.browser.dates=move dates
     }
     s.next_wake=0
-    if ringing(s) is .Some(caller) {s.next_wake=ring_expiry(get(s.bots.at(caller) ?? .Null,"incomingCall"))}
+    if desktop_action_available("incoming-answer:") && ringing(s) is .Some(caller) {s.next_wake=ring_expiry(get(s.bots.at(caller) ?? .Null,"incomingCall"))}
     if s.call.pickup.expires>s.wall && !s.call.pickup.requested {s.next_wake=s.call.pickup.expires}
     for k in 0..s.spaces.len() {
         let space=s.spaces.at(k) ?? .Null

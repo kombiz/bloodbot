@@ -1,0 +1,37 @@
+name: Linux core chat
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  chat:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      - name: Install desktop and test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang-19 libwayland-dev libxcb1-dev libxcb-randr0-dev libxkbcommon-dev libfreetype-dev libharfbuzz-dev libfontconfig-dev libvulkan1 mesa-vulkan-drivers fonts-dejavu-core xvfb xauth x11-utils imagemagick
+          bash scripts/linux-wgpu.sh
+      - name: Install pinned compilers and fixture tools
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -fsSL --retry 3 https://github.com/anomalyco/blood/releases/download/v0.0.25/blood-0.0.25-linux-x86_64.tar.gz -o blood.tar.gz
+          echo "0c5e90877eda2a174500dbe02f37b35b0c5e771a7e60919b3eb42cb517fd7e84  blood.tar.gz" | sha256sum -c -
+          mkdir compiler
+          tar -xzf blood.tar.gz -C compiler
+          npm install --prefix tools --no-audit --no-fund node-linux-x64@24.24.0 pnpm@12.18.0 @embedded-postgres/linux-x64@18.7.0-beta.19
+          echo "$PWD/compiler" >> "$GITHUB_PATH"
+          echo "$PWD/tools/node_modules/.bin" >> "$GITHUB_PATH"
+          echo "$PWD/tools/node_modules/@embedded-postgres/linux-x64/native/bin" >> "$GITHUB_PATH"
+      - name: Generate the pinned workspace and build the regular client
+        run: |
+          pnpm run setup
+          git diff --exit-code -- apps/blood-bot/rpc_routes.blood
+          pnpm run build
+      - name: Verify chat with software Vulkan and X11
+        run: |
+          export XDG_RUNTIME_DIR=$(mktemp -d)
+          xvfb-run -a -s '-screen 0 1440x960x24' pnpm run verify

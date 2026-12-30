@@ -1,0 +1,31 @@
+namespace bloodbot
+
+test "Linux resolves assets and jobs relative to the binary without a Mac bundle" {
+    let paths=install_paths("/opt/Blood Bot/bin/BloodBot",true)
+    assert paths.resources=="/opt/Blood Bot/share/bloodbot"
+    assert paths.node=="/opt/Blood Bot/libexec/bloodbot/rakazo-node"
+    assert paths.scripts=="/opt/Blood Bot/libexec/bloodbot"
+    assert paths.bundle.is_empty()
+    assert install_paths("relative/bin/BloodBot",true).node.is_empty()
+    assert install_paths("/opt/BloodBot",true).resources.is_empty()
+    assert install_paths("/opt/Bot.app/Contents/MacOS/BloodBot",true).bundle.is_empty()
+}
+
+test "macOS resolves jobs only in an application bundle" {
+    let paths=install_paths("/Applications/Blood Bot.app/Contents/MacOS/BloodBot",false)
+    assert paths.bundle=="/Applications/Blood Bot.app"
+    assert paths.node=="/Applications/Blood Bot.app/Contents/MacOS/rakazo-node"
+    assert paths.resources=="/Applications/Blood Bot.app/Contents/Resources"
+    assert paths.scripts==paths.resources
+    assert install_paths("/opt/bin/BloodBot",false).node.is_empty()
+    assert install_paths("/opt/Bot/Contents/MacOS/BloodBot",false).node.is_empty()
+}
+
+test "desktop action gating preserves core chat and remote computer controls" {
+    for action in ["send","stop","compose","computer","transcript:id","chat:id"] {
+        assert desktop_action_available(action)
+    }
+    for action in ["attach","file:id","region-pick","dictate","call-start","incoming-answer:id","read-aloud","menu-chat","protected:id"] {
+        assert desktop_action_available(action)==!std.os.linux()
+    }
+}

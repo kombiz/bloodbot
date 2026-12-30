@@ -2,7 +2,11 @@
 # A fresh, loopback-only API for each development or verification session.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-scratch=$(mktemp -d "${TMPDIR:?Set TMPDIR to your development scratch directory}/blood-bot.XXXXXX")
+# Debian and Ubuntu keep the server tools out of the default PATH.
+if ! command -v initdb >/dev/null && [[ -x /usr/lib/postgresql/18/bin/initdb ]]; then
+  export PATH="/usr/lib/postgresql/18/bin:$PATH"
+fi
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/blood-bot.XXXXXX")
 cleanup() {
   if [[ -f "$scratch/pg/postmaster.pid" ]]; then
     pg_ctl -D "$scratch/pg" -m fast -w stop || return

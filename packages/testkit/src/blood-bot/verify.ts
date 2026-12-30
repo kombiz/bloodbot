@@ -17,11 +17,12 @@ import { measureReopens, sampleClient } from "./benchmark.js";
 import { verifyChatDetails } from "./chat-details.js";
 import { demoSteps, post, requests, seedWorkspace } from "./demo.js";
 import { verifyDictation } from "./dictation.js";
+import { clientLaunch } from "./launch.js";
 import { verifyParityWave } from "./parity-walkthrough.js";
 import { verifyRecovery } from "./recovery.js";
 import { verifyRegion } from "./region.js";
 import { verifyRoutineEdit } from "./routine-edit.js";
-import { emptyFrame, saveFrame, writeGallery } from "./screenshots.js";
+import { captureX11, emptyFrame, saveFrame, writeGallery } from "./screenshots.js";
 import { verifySideChat } from "./side-chat.js";
 import { solo } from "./solo.js";
 import { verifyTables } from "./tables.js";
@@ -69,6 +70,7 @@ export async function verify(
   let cut: (() => void) | undefined;
   let drops = 0;
   let selections = 0;
+  const { executable, env } = clientLaunch(true);
   const proxy = await startDelayProxy({
     target: apiUrl,
     port: 0,
@@ -86,11 +88,10 @@ export async function verify(
   });
   const chooseServer = !!recovery || process.argv.includes("--choose-server");
   const start = performance.now();
-  const child = spawn("apps/blood-bot/build/Verify.app/Contents/MacOS/BloodBot", [], {
+  const child = spawn(executable, [], {
     env: {
-      PATH: process.env.PATH,
+      ...env,
       ...(chooseServer ? { BLOOD_BOT_CLOUD: "1" } : { BLOOD_BOT_PORT: new URL(proxy.url).port }),
-      BLOOD_BOT_ASSETS: "apps/blood-bot/build/Verify.app/Contents/Resources",
       BLOOD_BOT_OUTPUT: dir,
       BLOOD_BOT_FIXTURE: fixture,
     },
@@ -154,10 +155,59 @@ export async function verify(
     await wait("input", () => frame.draft === text);
   };
   const shot = async (name: string) => {
-    send({ shot: `${name}.png` });
-    await wait("saved", () => false);
-    await saveFrame(dir, name, dimensions);
+    if (process.platform === "linux") {
+      assert(child.pid);
+      await captureX11(dir, name, child.pid, env);
+    } else {
+      send({ shot: `${name}.png` });
+      await wait("saved", () => false);
+      await saveFrame(dir, name, dimensions);
+    }
     screenshots.push(name);
+  };
+  const verifyStream = async (withQuestion: boolean) => {
+    await type(question);
+    const gate = deferred();
+    steps.push({
+      expect(req) {
+        assert(JSON.stringify(req.messages).includes(question));
+      },
+      response: {
+        type: "stream",
+        async *chunks(signal) {
+          yield first;
+          await Promise.race([gate.promise, once(signal, "abort")]);
+          if (!signal.aborted) yield `\n\n${last}`;
+        },
+      },
+    });
+    const sent = performance.now();
+    await click("Send", () => inChat("The trail starts") && has("Stop") && inChat(question));
+    samples.sendToPartialMs = performance.now() - sent;
+    assert(!inChat(last));
+    await shot("04-streaming");
+    await click("Writer", () => frame.connected && inChat("three headlines"));
+    const checkAnswer = withQuestion
+      ? await (await import("./question.js")).seedQuestion(prisma, botId)
+      : undefined;
+    await click("Scout", () => frame.connected && inChat("The trail starts") && has("Stop"));
+    assert.equal(frame.transcript.filter((line) => line.includes("The trail starts")).length, 1);
+    await shot("04-reopened");
+    if (checkAnswer) {
+      await click("Saturday", () => has("✓  Saturday"));
+      await shot("04-tool-question");
+      await click("Send answer", () => shown("Answered"));
+      await checkAnswer();
+    }
+    await type("Keep this draft");
+    gate.resolve();
+    await wait("final text", () => inChat(last) && has("Send"));
+    assert.equal(frame.draft, "Keep this draft");
+    const history = await snapshot();
+    assert.equal(history.messages.filter((m) => m.blocks[0]?.text === question).length, 1);
+    assert.equal(history.messages.at(-1)?.blocks[0]?.text, `${first}\n\n${last}`);
+    await type("");
+    await shot("05-complete");
   };
   const rss = () => sampleClient(child.pid).rssMiB;
   try {
@@ -302,6 +352,26 @@ export async function verify(
     }
     await click("Sign in with demo account", () => has("Scout") && frame.connected);
     await click("Scout", () => shown("Message Scout") && frame.connected);
+    if (
+      mode("--core") ||
+      (process.platform === "linux" && process.argv.slice(2).every((arg) => arg === "--verify"))
+    ) {
+      if (!has("Dismiss checklist")) await wait("onboarding", () => has("Dismiss checklist"));
+      await click("Dismiss checklist", () => !has("Dismiss checklist"));
+      await type("Résumé 👋");
+      await click("Writer", () => frame.connected && inChat("three headlines") && !frame.draft);
+      await click("Scout", () => frame.connected && frame.draft === "Résumé 👋");
+      await verifyStream(false);
+      await click("Account menu", () => has("Sign out"));
+      await click("Sign out", () => has("Sign in with demo account"));
+      assert(!frame.streams.some((key) => key.endsWith("/live") || key.endsWith("/notices")));
+      send({ quit: true });
+      assert.equal((await exit)[0], 0);
+      assertComplete();
+      await writeGallery(dir, screenshots);
+      console.log("Verified core chat", samples);
+      return;
+    }
     if (process.argv.includes("--tables")) {
       await verifyTables({ ...access, type, inChat }, steps, () => frame.transcript);
       assertComplete();
@@ -503,44 +573,7 @@ export async function verify(
     await shot("03-studio");
     await click("Personal", () => frame.draft === "Résumé 👋" && frame.connected);
     await click("Scout", () => frame.connected && frame.draft === "Résumé 👋");
-    await type(question);
-    const gate = deferred();
-    steps.push({
-      expect(req) {
-        assert(JSON.stringify(req.messages).includes(question));
-      },
-      response: {
-        type: "stream",
-        async *chunks(signal) {
-          yield first;
-          await Promise.race([gate.promise, once(signal, "abort")]);
-          if (!signal.aborted) yield `\n\n${last}`;
-        },
-      },
-    });
-    const sent = performance.now();
-    await click("Send", () => inChat("The trail starts") && has("Stop") && inChat(question));
-    samples.sendToPartialMs = performance.now() - sent;
-    assert(!inChat(last));
-    await shot("04-streaming");
-    await click("Writer", () => frame.connected && inChat("three headlines"));
-    const checkAnswer = await (await import("./question.js")).seedQuestion(prisma, botId);
-    await click("Scout", () => frame.connected && inChat("The trail starts") && has("Stop"));
-    assert.equal(frame.transcript.filter((line) => line.includes("The trail starts")).length, 1);
-    await shot("04-reopened");
-    await click("Saturday", () => has("✓  Saturday"));
-    await shot("04-tool-question");
-    await click("Send answer", () => shown("Answered"));
-    await checkAnswer();
-    await type("Keep this draft");
-    gate.resolve();
-    await wait("final text", () => inChat(last) && has("Send"));
-    assert.equal(frame.draft, "Keep this draft");
-    const history = await snapshot();
-    assert.equal(history.messages.filter((m) => m.blocks[0]?.text === question).length, 1);
-    assert.equal(history.messages.at(-1)?.blocks[0]?.text, `${first}\n\n${last}`);
-    await type("");
-    await shot("05-complete");
+    await verifyStream(true);
     await click("Account menu", () => has("Switch appearance"));
     await click("Switch appearance", () => inChat(last));
     await shot("06-dark");
